@@ -26,8 +26,8 @@ using Microsoft::WRL::ClassicCom;
 constexpr DWORD cameraStream = static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM);
 constexpr DWORD allStreams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
 
-static const float lipColors[6][4] = {{0,0,0,0}, {.611f,.352f,.352f,.500f}, {.752f,.267f,.231f,.543f},
-    {.713f,.374f,.409f,.517f}, {.786f,.326f,.252f,.629f}, {.476f,.018f,.025f,.777f}};
+static const float lipColors[6][4] = {{0,0,0,0}, {.425f,.135f,.130f,.780f}, {.495f,.088f,.075f,.850f},
+    {.455f,.120f,.106f,.820f}, {.515f,.118f,.088f,.840f}, {.415f,.012f,.032f,.900f}};
 static const wchar_t* lipNames[6] = {L"Off", L"Coral", L"Grapefruit", L"Rosewood", L"Tangerine", L"Vintage"};
 
 struct Preview {
