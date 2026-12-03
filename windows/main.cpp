@@ -29,6 +29,18 @@ constexpr DWORD allStreams = static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS);
 static const float lipColors[6][4] = {{0,0,0,0}, {.425f,.135f,.130f,.780f}, {.495f,.088f,.075f,.850f},
     {.455f,.120f,.106f,.820f}, {.515f,.118f,.088f,.840f}, {.415f,.012f,.032f,.900f}};
 static const wchar_t* lipNames[6] = {L"Off", L"Coral", L"Grapefruit", L"Rosewood", L"Tangerine", L"Vintage"};
+static const char* kBlushIds[7] = {nullptr, "peach", "apricot", "rose", "berry", "sunburn", "tipsy"};
+static const wchar_t* kBlushNames[7] = {L"Off", L"Peach", L"Apricot", L"Rose", L"Berry", L"Sunburn", L"Tipsy"};
+static const char* kBrowIds[7] = {nullptr, "natural", "soft", "wild", "arch", "fine", "bold"};
+static const wchar_t* kBrowNames[7] = {L"Off", L"Natural", L"Soft", L"Wild", L"Arch", L"Fine", L"Bold"};
+static const char* kEyePresetIds[6] = {"daily", "sweet", "smoky", "glam", "cool", "forest"};
+static const char* kLensIds[6] = {"amber_brown", "milk_tea", "mist_gray", "hazel_gold", "ocean_blue", "olive_green"};
+static const wchar_t* kEyeNames[13] = {
+    L"Off", L"Daily", L"Sweet", L"Smoky", L"Glam", L"Cool", L"Forest",
+    L"Lens:Amber", L"Lens:MilkTea", L"Lens:MistGray", L"Lens:Hazel", L"Lens:Ocean", L"Lens:Olive"};
+static const wchar_t* kLowLightNames[4] = {L"Off", L"Auto", L"Night", L"Backlit"};
+static const wchar_t* kStudioNames[4] = {L"Off", L"Key", L"Cool", L"Pop"};
+static const wchar_t* kChromaNames[3] = {L"Off", L"Green", L"Blue"};
 
 struct Preview {
     std::mutex mutex;
@@ -42,6 +54,13 @@ struct Preview {
     bool panelVisible = true;
     int lipstick = 0;
     int lipStrength[6] = {60, 60, 60, 60, 60, 60};
+    int blush = 0;
+    int brow = 0;
+    int eye = 0;
+    int lowLight = 0;
+    int bgBlur = 0;
+    int studio = 0;
+    int chroma = 0;
     RECT femaleRect = {}, maleRect = {}, compareRect = {}, toggleRect = {};
     HRESULT captureStatus = S_OK;
     DWORD captureFlags = 0;
@@ -139,11 +158,12 @@ static bool SetParameters(xm_desktop_engine* engine, bool malePreset, bool makeu
     xm_params_neutral(values); // Neutral start: zero-filling would push the twelve bidirectional face controls (neutral 0.5) to one extreme.
     if (malePreset) {
         values[XM_PARAM_SMOOTHING] = 3.9f;
-        values[XM_PARAM_BRIGHTENING] = 0.38f;
+        values[XM_PARAM_BRIGHTENING] = 0.35f;
         values[XM_PARAM_ROSINESS] = 0.12f;
-        values[XM_PARAM_SHAPE_FACE_SLIMMING] = 0.24f;
-        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.16f;
-        values[XM_PARAM_SHAPE_FACE_SHRINKING] = 0.15f;
+        values[XM_PARAM_SHAPE_FACE_SLIMMING] = 0.14f;
+        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.36f;
+        values[XM_PARAM_SHAPE_FACE_SHORTENING] = 0.08f;
+        values[XM_PARAM_SHAPE_CHIN_LENGTH] = 0.50f;
         values[XM_PARAM_SHAPE_EYE_SCALE] = 0.18f;
         values[XM_PARAM_SHAPE_NOSE_WIDTH] = 0.14f;
         values[XM_PARAM_SKIN_SHARPNESS] = 0.22f;
@@ -157,17 +177,17 @@ static bool SetParameters(xm_desktop_engine* engine, bool malePreset, bool makeu
         values[XM_PARAM_SKIN_AEGYO_SAL] = 0.40f;
 #endif
     } else {
-        values[XM_PARAM_SMOOTHING] = 3.6f;
-        values[XM_PARAM_BRIGHTENING] = 0.48f;
+        values[XM_PARAM_SMOOTHING] = 3.9f;
+        values[XM_PARAM_BRIGHTENING] = 0.35f;
         values[XM_PARAM_ROSINESS] = 0.10f;
-        values[XM_PARAM_SHAPE_FACE_SLIMMING] = 0.28f;
-        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.22f;
-        values[XM_PARAM_SHAPE_FACE_SHRINKING] = 0.15f;
-        values[XM_PARAM_SHAPE_CHEEKBONE_WIDTH] = 0.15f;
-        values[XM_PARAM_SHAPE_JAW_WIDTH] = 0.18f;
+        values[XM_PARAM_SHAPE_FACE_SLIMMING] = 0.18f;
+        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.50f;
+        values[XM_PARAM_SHAPE_FACE_SHORTENING] = 0.14f;
+        values[XM_PARAM_SHAPE_CHIN_LENGTH] = 0.44f;
         values[XM_PARAM_SHAPE_EYE_SCALE] = 0.18f;
         values[XM_PARAM_SHAPE_EYE_ROUNDNESS] = 0.10f;
         values[XM_PARAM_SHAPE_NOSE_WIDTH] = 0.14f;
+        values[XM_PARAM_SKIN_SHARPNESS] = 0.40f;
         values[XM_PARAM_SKIN_TEXTURE] = 0.12f;
         values[XM_PARAM_SKIN_BLEMISH_REMOVAL] = 0.38f;
         values[XM_PARAM_SKIN_EYE_BRIGHTENING] = 0.28f;
@@ -179,13 +199,61 @@ static bool SetParameters(xm_desktop_engine* engine, bool malePreset, bool makeu
 #endif
     }
     values[XM_PARAM_MAKEUP_INTENSITY] = makeup ? 0.6f : 0.0f;
+    values[XM_PARAM_FILTER_INTENSITY] = makeup ? 0.6f : 0.0f;
     values[XM_PARAM_LIPSTICK_R] = lipColors[lipstick][0];
     values[XM_PARAM_LIPSTICK_G] = lipColors[lipstick][1];
     values[XM_PARAM_LIPSTICK_B] = lipColors[lipstick][2];
     values[XM_PARAM_LIPSTICK_A] = lipColors[lipstick][3];
     values[XM_PARAM_LIPSTICK_STRENGTH] = lipstick ? strength / 100.0f : 0.0f;
-    xm_params params = {sizeof(params), values, XM_PARAM_COUNT, makeup ? "dawn" : nullptr, nullptr};
+    xm_params params = {sizeof(params), values, XM_PARAM_COUNT, makeup ? "dawn" : nullptr, makeup ? "warm2" : nullptr};
     return xm_desktop_engine_set_params(engine, &params) == XM_OK;
+}
+
+static void ApplyExtraEffects(xm_desktop_engine* engine, int blush, int brow, int eye,
+                              int lowLight, int bgBlur, int studio, int chroma) {
+    if (!engine) return;
+    if (blush > 0 && blush < 7) xm_desktop_engine_set_blush(engine, kBlushIds[blush], 0.65f);
+    else xm_desktop_engine_set_blush(engine, nullptr, 0.0f);
+
+    if (brow > 0 && brow < 7) xm_desktop_engine_set_eyebrow(engine, kBrowIds[brow], 0.65f);
+    else xm_desktop_engine_set_eyebrow(engine, nullptr, 0.0f);
+
+    xm_eye_makeup em;
+    if (eye >= 1 && eye <= 6) xm_eye_makeup_preset(&em, kEyePresetIds[eye - 1], 0.70f);
+    else if (eye >= 7 && eye <= 12) xm_eye_makeup_lens_only(&em, kLensIds[eye - 7], 0.75f);
+    else xm_eye_makeup_off(&em);
+    xm_desktop_engine_set_eye_makeup(engine, &em);
+
+    xm_low_light ll;
+    if (lowLight == 1) xm_low_light_auto(&ll);
+    else if (lowLight == 2) xm_low_light_night(&ll);
+    else if (lowLight == 3) xm_low_light_backlit(&ll);
+    else xm_low_light_off(&ll);
+    xm_desktop_engine_set_low_light(engine, &ll);
+
+    if (bgBlur == 1) xm_desktop_engine_set_virtual_background_blur(engine, 0.72f);
+    else xm_desktop_engine_clear_virtual_background(engine);
+
+    xm_studio_lighting sl;
+    xm_studio_lighting_off(&sl);
+    if (studio == 1) {
+        sl.bg_dim = 0.45f; sl.bg_desaturate = 0.18f; sl.fg_lift = 0.22f; sl.rim_light = 0.45f;
+    } else if (studio == 2) {
+        sl.bg_dim = 0.35f; sl.bg_desaturate = 0.30f; sl.bg_warmth = -0.55f;
+        sl.fg_lift = 0.18f; sl.rim_light = 0.55f; sl.rim_angle_deg = 25.0f;
+        sl.rim_color_r = 1.0f; sl.rim_color_g = 0.88f; sl.rim_color_b = 0.70f;
+    } else if (studio == 3) {
+        sl.bg_dim = 0.25f; sl.bg_desaturate = 0.95f; sl.fg_lift = 0.12f;
+        sl.rim_light = 0.30f; sl.rim_angle_deg = 45.0f;
+        sl.rim_color_r = 1.0f; sl.rim_color_g = 0.95f; sl.rim_color_b = 0.88f;
+    }
+    xm_desktop_engine_set_studio_lighting(engine, &sl);
+
+    xm_chroma_key ck;
+    if (chroma == 1) xm_chroma_key_green_screen(&ck);
+    else if (chroma == 2) xm_chroma_key_blue_screen(&ck);
+    else xm_chroma_key_off(&ck);
+    xm_desktop_engine_set_chroma_key(engine, &ck);
 }
 
 static void ApplyGenderPreset(Preview& preview, bool male) {
@@ -198,6 +266,13 @@ static void ApplyGenderPreset(Preview& preview, bool male) {
         preview.useMakeup = preview.makeupAvailable;
         preview.lipstick = 0;
     }
+    preview.blush = 0;
+    preview.brow = 0;
+    preview.eye = 0;
+    preview.lowLight = 0;
+    preview.bgBlur = 0;
+    preview.studio = 0;
+    preview.chroma = 0;
 }
 
 static void ShowStatus(Preview& preview, const wchar_t* message) {
@@ -209,7 +284,10 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
     bool makeup = preview.useMakeup;
     bool malePreset = preview.malePreset;
     int lipstick = preview.lipstick, strength = preview.lipStrength[lipstick];
+    int blush = preview.blush, brow = preview.brow, eye = preview.eye;
+    int lowLight = preview.lowLight, bgBlur = preview.bgBlur, studio = preview.studio, chroma = preview.chroma;
     bool sdkReady = engine && SetParameters(engine, malePreset, makeup, lipstick, strength);
+    if (sdkReady) ApplyExtraEffects(engine, blush, brow, eye, lowLight, bgBlur, studio, chroma);
     ShowStatus(preview, sdkReady ? L"Camera preview" : L"Camera preview | SDK unavailable");
     std::vector<uint8_t> input, output;
     for (;;) {
@@ -217,6 +295,7 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
         ComPtr<IMFSample> sample;
         bool requestedMakeup, requestedMale, showOriginal;
         int requestedLipstick, requestedStrength;
+        int reqBlush, reqBrow, reqEye, reqLowLight, reqBgBlur, reqStudio, reqChroma;
         {
             std::unique_lock<std::mutex> lock(preview.mutex);
             preview.ready.wait(lock, [&] { return preview.received || preview.closing; });
@@ -229,6 +308,8 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
             requestedMale = preview.malePreset;
             showOriginal = preview.showOriginal;
             requestedLipstick = preview.lipstick; requestedStrength = preview.lipStrength[requestedLipstick];
+            reqBlush = preview.blush; reqBrow = preview.brow; reqEye = preview.eye;
+            reqLowLight = preview.lowLight; reqBgBlur = preview.bgBlur; reqStudio = preview.studio; reqChroma = preview.chroma;
         }
         if (!sample) continue;
 
@@ -246,6 +327,12 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
             malePreset = requestedMale; makeup = requestedMakeup;
             lipstick = requestedLipstick; strength = requestedStrength;
             sdkReady = SetParameters(engine, malePreset, makeup, lipstick, strength);
+        }
+        if (engine && (blush != reqBlush || brow != reqBrow || eye != reqEye ||
+                       lowLight != reqLowLight || bgBlur != reqBgBlur || studio != reqStudio || chroma != reqChroma)) {
+            blush = reqBlush; brow = reqBrow; eye = reqEye;
+            lowLight = reqLowLight; bgBlur = reqBgBlur; studio = reqStudio; chroma = reqChroma;
+            ApplyExtraEffects(engine, blush, brow, eye, lowLight, bgBlur, studio, chroma);
         }
         output.resize(input.size());
         int64_t timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -287,6 +374,8 @@ static void RunCamera(Preview& preview) {
         xm_desktop_options options = {sizeof(options), assets};
         if (xm_desktop_engine_create(&options, &engine) != XM_OK) {
             fprintf(stderr, "Engine creation failed: %s\n", xm_desktop_last_error(nullptr));
+        } else {
+            xm_desktop_engine_set_max_faces(engine, 2);
         }
     } else {
         fprintf(stderr, "Check SNAPBEAUTY_ASSETS, SNAPBEAUTY_APP_ID and SNAPBEAUTY_LICENSE_FILE.\n");
@@ -338,6 +427,13 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
             if (key == 'M' && preview->makeupAvailable) preview->useMakeup = !preview->useMakeup;
             if (key == 'G') ApplyGenderPreset(*preview, !preview->malePreset);
             if (key == 'H') preview->panelVisible = !preview->panelVisible;
+            if (key == 'B') preview->blush = (preview->blush + 1) % 7;
+            if (key == 'E') preview->brow = (preview->brow + 1) % 7;
+            if (key == 'Y') preview->eye = (preview->eye + 1) % 13;
+            if (key == 'L') preview->lowLight = (preview->lowLight + 1) % 4;
+            if (key == 'V') preview->bgBlur = (preview->bgBlur + 1) % 2;
+            if (key == 'S') preview->studio = (preview->studio + 1) % 4;
+            if (key == 'C') preview->chroma = (preview->chroma + 1) % 3;
             if (key == VK_SPACE) preview->showOriginal = true;
             if (key >= '0' && key <= '5') preview->lipstick = (int)(key - '0');
             if (key == VK_UP && preview->lipstick) preview->lipStrength[preview->lipstick] = std::min(100, preview->lipStrength[preview->lipstick] + 5);
@@ -406,17 +502,25 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
             drawPill(preview->femaleRect, !preview->malePreset ? accentBg : darkBg, !preview->malePreset ? darkFg : lightFg, L"\u5973\u751f");
             drawPill(preview->maleRect, preview->malePreset ? accentBg : darkBg, preview->malePreset ? darkFg : lightFg, L"\u7537\u751f");
 
-            preview->compareRect = {client.right - 118, client.bottom - (preview->panelVisible ? 84 : 40), client.right - 12, client.bottom - (preview->panelVisible ? 56 : 12)};
+            preview->compareRect = {client.right - 118, client.bottom - (preview->panelVisible ? 106 : 40), client.right - 12, client.bottom - (preview->panelVisible ? 78 : 12)};
             drawPill(preview->compareRect, accentBg, darkFg, preview->showOriginal ? L"\u6b63\u5728\u67e5\u770b\u539f\u56fe" : L"\u6309\u4f4f\u5bf9\u6bd4\u539f\u56fe");
 
             if (preview->panelVisible) {
-                RECT bar = {12, client.bottom - 48, client.right - 12, client.bottom - 10};
-                wchar_t barText[220];
-                swprintf_s(barText, L"G: %s | M: %s | 0-5 Lip: %s %d%% (Up/Down) | H/Click: Hide",
+                RECT bar1 = {12, client.bottom - 72, client.right - 12, client.bottom - 42};
+                wchar_t barText1[220];
+                swprintf_s(barText1, L"G: %s | M: %s | 0-5 Lip: %s %d%% (Up/Down) | H/Click: Hide",
                            preview->malePreset ? L"Male" : L"Female",
                            preview->useMakeup ? L"Dawn On" : L"Makeup Off",
                            lipNames[preview->lipstick], preview->lipStrength[preview->lipstick]);
-                drawPill(bar, darkBg, lightFg, barText);
+                drawPill(bar1, darkBg, lightFg, barText1);
+
+                RECT bar2 = {12, client.bottom - 38, client.right - 12, client.bottom - 10};
+                wchar_t barText2[280];
+                swprintf_s(barText2, L"B:Blush %s | E:Brow %s | Y:Eye %s | L:LowLight %s | V:BG %s | S:Light %s | C:Key %s",
+                           kBlushNames[preview->blush], kBrowNames[preview->brow], kEyeNames[preview->eye],
+                           kLowLightNames[preview->lowLight], preview->bgBlur ? L"Blur" : L"Off",
+                           kStudioNames[preview->studio], kChromaNames[preview->chroma]);
+                drawPill(bar2, darkBg, lightFg, barText2);
             }
         }
         EndPaint(window, &paint);
