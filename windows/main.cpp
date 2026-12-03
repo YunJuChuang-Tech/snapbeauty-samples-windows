@@ -161,7 +161,7 @@ static bool SetParameters(xm_desktop_engine* engine, bool malePreset, bool makeu
         values[XM_PARAM_BRIGHTENING] = 0.35f;
         values[XM_PARAM_ROSINESS] = 0.12f;
         values[XM_PARAM_SHAPE_FACE_SLIMMING] = 0.14f;
-        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.36f;
+        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.16f;
         values[XM_PARAM_SHAPE_FACE_SHORTENING] = 0.08f;
         values[XM_PARAM_SHAPE_CHIN_LENGTH] = 0.50f;
         values[XM_PARAM_SHAPE_EYE_SCALE] = 0.18f;
@@ -181,7 +181,7 @@ static bool SetParameters(xm_desktop_engine* engine, bool malePreset, bool makeu
         values[XM_PARAM_BRIGHTENING] = 0.35f;
         values[XM_PARAM_ROSINESS] = 0.10f;
         values[XM_PARAM_SHAPE_FACE_SLIMMING] = 0.18f;
-        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.50f;
+        values[XM_PARAM_SHAPE_FACE_V_TAPER] = 0.22f;
         values[XM_PARAM_SHAPE_FACE_SHORTENING] = 0.14f;
         values[XM_PARAM_SHAPE_CHIN_LENGTH] = 0.44f;
         values[XM_PARAM_SHAPE_EYE_SCALE] = 0.18f;
