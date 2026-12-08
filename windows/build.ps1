@@ -29,6 +29,9 @@ try {
     } else {
         Copy-Item -LiteralPath "$sdk/Assets" -Destination . -Recurse
     }
+    if (Test-Path -LiteralPath "$root/assets/hand") {
+        Copy-Item -LiteralPath "$root/assets/hand" -Destination "$out/Assets/hand" -Recurse -Force
+    }
 } finally {
     Pop-Location
 }

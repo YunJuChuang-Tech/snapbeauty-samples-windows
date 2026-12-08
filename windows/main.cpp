@@ -377,6 +377,10 @@ static void RunCamera(Preview& preview) {
             fprintf(stderr, "Engine creation failed: %s\n", xm_desktop_last_error(nullptr));
         } else {
             xm_desktop_engine_set_max_faces(engine, 2);
+            std::string handBundle = std::string(assets) + "\\hand\\snapbeauty_hand.bundle";
+            if (GetFileAttributesA(handBundle.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                xm_desktop_engine_set_hand_bundle(engine, handBundle.c_str());
+            }
         }
     } else {
         fprintf(stderr, "Check SNAPBEAUTY_ASSETS, SNAPBEAUTY_APP_ID and SNAPBEAUTY_LICENSE_FILE.\n");
