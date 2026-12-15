@@ -15,7 +15,7 @@ $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($
 if (Test-Path -LiteralPath $out) { throw 'Choose a new -OutDir for each build.' }
 New-Item -ItemType Directory -Path $out | Out-Null
 $common = @('/nologo', '/W4', '/O2', '/MT', "/I$sdk/include")
-$winLibs = @('user32.lib', 'gdi32.lib', 'ole32.lib', 'mfplat.lib', 'mf.lib', 'mfreadwrite.lib', 'mfuuid.lib')
+$winLibs = @('user32.lib', 'gdi32.lib', 'ole32.lib', 'mfplat.lib', 'mf.lib', 'mfreadwrite.lib', 'mfuuid.lib', 'urlmon.lib')
 Push-Location -LiteralPath $out
 try {
     & $Compiler @common /TC /std:c11 "$root/examples/minimal.c" /Fesnapbeauty-minimal.exe /link "$sdk/lib/snapbeauty.lib"
@@ -31,6 +31,9 @@ try {
     }
     if (Test-Path -LiteralPath "$root/assets/hand") {
         Copy-Item -LiteralPath "$root/assets/hand" -Destination "$out/Assets/hand" -Recurse -Force
+    }
+    if (Test-Path -LiteralPath "$root/assets/avatar") {
+        Copy-Item -LiteralPath "$root/assets/avatar" -Destination "$out/Assets/avatar" -Recurse -Force
     }
 } finally {
     Pop-Location

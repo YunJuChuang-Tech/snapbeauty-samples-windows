@@ -6,14 +6,18 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include <urlmon.h>
 #include <wrl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -42,6 +46,106 @@ static const wchar_t* kLowLightNames[4] = {L"Off", L"Auto", L"Night", L"Backlit"
 static const wchar_t* kStudioNames[4] = {L"Off", L"Key", L"Cool", L"Pop"};
 static const wchar_t* kChromaNames[3] = {L"Off", L"Green", L"Blue"};
 
+struct AvatarSpec {
+    std::string id;
+    std::wstring name;
+    std::string url;
+    std::string sha256;
+};
+
+static std::wstring Utf8ToWide(const std::string& s) {
+    if (s.empty()) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
+    return w;
+}
+
+static std::string ExtractJsonString(const std::string& obj, const char* key) {
+    std::string needle = std::string("\"") + key + "\"";
+    size_t pos = obj.find(needle);
+    if (pos == std::string::npos) return {};
+    pos = obj.find(':', pos + needle.size());
+    if (pos == std::string::npos) return {};
+    pos = obj.find('"', pos + 1);
+    if (pos == std::string::npos) return {};
+    size_t end = obj.find('"', pos + 1);
+    if (end == std::string::npos) return {};
+    return obj.substr(pos + 1, end - pos - 1);
+}
+
+static void LoadAvatarManifest(const std::filesystem::path& manifestPath,
+                               AvatarSpec& modelSpec, std::vector<AvatarSpec>& avatars) {
+    avatars.clear();
+    avatars.push_back({"", L"Off", "", ""});
+    std::ifstream in(manifestPath, std::ios::binary);
+    if (!in) return;
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    size_t modelPos = text.find("\"model\"");
+    if (modelPos != std::string::npos) {
+        size_t ob = text.find('{', modelPos);
+        size_t cb = ob != std::string::npos ? text.find('}', ob) : std::string::npos;
+        if (ob != std::string::npos && cb != std::string::npos) {
+            std::string block = text.substr(ob, cb - ob + 1);
+            modelSpec.id = ExtractJsonString(block, "id");
+            modelSpec.url = ExtractJsonString(block, "bundleUrl");
+            modelSpec.sha256 = ExtractJsonString(block, "bundleSha256");
+        }
+    }
+    size_t arrPos = text.find("\"avatars\"");
+    if (arrPos == std::string::npos) return;
+    size_t pos = text.find('[', arrPos);
+    if (pos == std::string::npos) return;
+    while ((pos = text.find('{', pos)) != std::string::npos) {
+        size_t end = text.find('}', pos);
+        if (end == std::string::npos) break;
+        std::string block = text.substr(pos, end - pos + 1);
+        std::string id = ExtractJsonString(block, "id");
+        std::string name = ExtractJsonString(block, "name");
+        std::string url = ExtractJsonString(block, "archiveUrl");
+        std::string sha = ExtractJsonString(block, "archiveSha256");
+        if (!id.empty() && !url.empty()) {
+            avatars.push_back({id, Utf8ToWide(name.empty() ? id : name), url, sha});
+        }
+        pos = end + 1;
+    }
+}
+
+static std::filesystem::path AvatarCacheDir() {
+    wchar_t base[MAX_PATH] = {};
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+    std::filesystem::path root = (n > 0 && n < MAX_PATH) ? std::filesystem::path(base) : std::filesystem::temp_directory_path();
+    std::filesystem::path dir = root / L"SnapBeautySamples" / L"avatar";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    return dir;
+}
+
+static std::string EnsureAvatarCached(const AvatarSpec& spec) {
+    if (spec.url.empty()) return {};
+    std::string rev = spec.sha256.size() >= 12 ? spec.sha256.substr(0, 12) : "v1";
+    std::filesystem::path target = AvatarCacheDir() / Utf8ToWide(spec.id + "_" + rev + ".bundle");
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(target, ec) && std::filesystem::file_size(target, ec) > 0) {
+        return target.u8string();
+    }
+    std::filesystem::path part = target;
+    part += L".part";
+    std::wstring wUrl = Utf8ToWide(spec.url);
+    HRESULT hr = URLDownloadToFileW(nullptr, wUrl.c_str(), part.c_str(), 0, nullptr);
+    if (FAILED(hr) || !std::filesystem::is_regular_file(part, ec) || std::filesystem::file_size(part, ec) == 0) {
+        std::filesystem::remove(part, ec);
+        return {};
+    }
+    std::filesystem::rename(part, target, ec);
+    if (ec) {
+        std::filesystem::remove(target, ec);
+        std::filesystem::rename(part, target, ec);
+    }
+    return std::filesystem::is_regular_file(target, ec) ? target.u8string() : std::string{};
+}
+
 struct Preview {
     std::mutex mutex;
     std::condition_variable ready;
@@ -61,6 +165,14 @@ struct Preview {
     int bgBlur = 0;
     int studio = 0;
     int chroma = 0;
+    int avatar = 0;
+    xm_avatar_mode avatarMode = XM_AVATAR_HEAD_OVERLAY;
+    AvatarSpec blendshapeModel;
+    std::vector<AvatarSpec> avatars = {{"", L"Off", "", ""}};
+    std::string activeAvatarPath;
+    std::string activeBlendshapePath;
+    bool avatarDownloading = false;
+    uint64_t avatarVersion = 0;
     RECT femaleRect = {}, maleRect = {}, compareRect = {}, toggleRect = {};
     HRESULT captureStatus = S_OK;
     DWORD captureFlags = 0;
@@ -274,6 +386,33 @@ static void ApplyGenderPreset(Preview& preview, bool male) {
     preview.bgBlur = 0;
     preview.studio = 0;
     preview.chroma = 0;
+    preview.avatar = 0;
+    preview.avatarMode = XM_AVATAR_HEAD_OVERLAY;
+    preview.activeAvatarPath.clear();
+    preview.avatarDownloading = false;
+    ++preview.avatarVersion;
+}
+
+static void RequestAvatarLoad(Preview& preview) {
+    if (preview.avatar <= 0 || (size_t)preview.avatar >= preview.avatars.size()) {
+        preview.activeAvatarPath.clear();
+        preview.avatarDownloading = false;
+        ++preview.avatarVersion;
+        return;
+    }
+    AvatarSpec spec = preview.avatars[(size_t)preview.avatar];
+    AvatarSpec modelSpec = preview.blendshapeModel;
+    uint64_t ticket = ++preview.avatarVersion;
+    preview.avatarDownloading = true;
+    std::thread([&preview, spec, modelSpec, ticket]() {
+        std::string modelPath = EnsureAvatarCached(modelSpec);
+        std::string packPath = EnsureAvatarCached(spec);
+        std::lock_guard<std::mutex> lock(preview.mutex);
+        if (preview.closing || preview.avatarVersion != ticket) return;
+        preview.avatarDownloading = false;
+        if (!modelPath.empty()) preview.activeBlendshapePath = modelPath;
+        preview.activeAvatarPath = packPath;
+    }).detach();
 }
 
 static void ShowStatus(Preview& preview, const wchar_t* message) {
@@ -287,6 +426,8 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
     int lipstick = preview.lipstick, strength = preview.lipStrength[lipstick];
     int blush = preview.blush, brow = preview.brow, eye = preview.eye;
     int lowLight = preview.lowLight, bgBlur = preview.bgBlur, studio = preview.studio, chroma = preview.chroma;
+    std::string appliedAvatarPath, appliedBlendshapePath;
+    xm_avatar_mode appliedAvatarMode = XM_AVATAR_OFF;
     bool sdkReady = engine && SetParameters(engine, malePreset, makeup, lipstick, strength);
     if (sdkReady) ApplyExtraEffects(engine, blush, brow, eye, lowLight, bgBlur, studio, chroma);
     ShowStatus(preview, sdkReady ? L"Camera preview" : L"Camera preview | SDK unavailable");
@@ -297,6 +438,8 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
         bool requestedMakeup, requestedMale, showOriginal;
         int requestedLipstick, requestedStrength;
         int reqBlush, reqBrow, reqEye, reqLowLight, reqBgBlur, reqStudio, reqChroma;
+        std::string reqAvatarPath, reqBlendshapePath;
+        xm_avatar_mode reqAvatarMode = XM_AVATAR_HEAD_OVERLAY;
         {
             std::unique_lock<std::mutex> lock(preview.mutex);
             preview.ready.wait(lock, [&] { return preview.received || preview.closing; });
@@ -311,6 +454,8 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
             requestedLipstick = preview.lipstick; requestedStrength = preview.lipStrength[requestedLipstick];
             reqBlush = preview.blush; reqBrow = preview.brow; reqEye = preview.eye;
             reqLowLight = preview.lowLight; reqBgBlur = preview.bgBlur; reqStudio = preview.studio; reqChroma = preview.chroma;
+            reqAvatarPath = preview.activeAvatarPath; reqBlendshapePath = preview.activeBlendshapePath;
+            reqAvatarMode = preview.avatarMode;
         }
         if (!sample) continue;
 
@@ -334,6 +479,20 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
             blush = reqBlush; brow = reqBrow; eye = reqEye;
             lowLight = reqLowLight; bgBlur = reqBgBlur; studio = reqStudio; chroma = reqChroma;
             ApplyExtraEffects(engine, blush, brow, eye, lowLight, bgBlur, studio, chroma);
+        }
+        if (engine && !reqBlendshapePath.empty() && reqBlendshapePath != appliedBlendshapePath) {
+            appliedBlendshapePath = reqBlendshapePath;
+            xm_desktop_engine_set_blendshape_model_path(engine, appliedBlendshapePath.c_str());
+        }
+        xm_avatar_mode desiredAvatarMode = reqAvatarPath.empty() ? XM_AVATAR_OFF : reqAvatarMode;
+        if (engine && (reqAvatarPath != appliedAvatarPath || desiredAvatarMode != appliedAvatarMode)) {
+            appliedAvatarPath = reqAvatarPath;
+            appliedAvatarMode = desiredAvatarMode;
+            if (!appliedAvatarPath.empty() && appliedAvatarMode != XM_AVATAR_OFF) {
+                xm_desktop_engine_set_avatar_asset(engine, appliedAvatarPath.c_str(), appliedAvatarMode);
+            } else {
+                xm_desktop_engine_clear_avatar(engine);
+            }
         }
         output.resize(input.size());
         int64_t timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -391,6 +550,8 @@ static void RunCamera(Preview& preview) {
         preview.makeupAvailable = engine && std::filesystem::is_regular_file(
             std::filesystem::path(assetPath) / L"makeup/lip/lip_01.json", error);
         preview.useMakeup = preview.makeupAvailable;
+        LoadAvatarManifest(std::filesystem::path(assetPath) / L"avatar" / L"manifest.json",
+                           preview.blendshapeModel, preview.avatars);
     }
 
     {
@@ -439,6 +600,14 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
             if (key == 'V') preview->bgBlur = (preview->bgBlur + 1) % 2;
             if (key == 'S') preview->studio = (preview->studio + 1) % 4;
             if (key == 'C') preview->chroma = (preview->chroma + 1) % 3;
+            if (key == 'A' && !preview->avatars.empty()) {
+                preview->avatar = (preview->avatar + 1) % (int)preview->avatars.size();
+                RequestAvatarLoad(*preview);
+            }
+            if (key == 'T') {
+                preview->avatarMode = preview->avatarMode == XM_AVATAR_HEAD_OVERLAY
+                    ? XM_AVATAR_REPLACE_BG : XM_AVATAR_HEAD_OVERLAY;
+            }
             if (key == VK_SPACE) preview->showOriginal = true;
             if (key >= '0' && key <= '5') preview->lipstick = (int)(key - '0');
             if (key == VK_UP && preview->lipstick) preview->lipStrength[preview->lipstick] = std::min(100, preview->lipStrength[preview->lipstick] + 5);
@@ -512,11 +681,15 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
 
             if (preview->panelVisible) {
                 RECT bar1 = {12, client.bottom - 72, client.right - 12, client.bottom - 42};
-                wchar_t barText1[220];
-                swprintf_s(barText1, L"G: %s | M: %s | 0-5 Lip: %s %d%% (Up/Down) | H/Click: Hide",
+                const wchar_t* avatarName = (preview->avatar >= 0 && (size_t)preview->avatar < preview->avatars.size())
+                    ? preview->avatars[(size_t)preview->avatar].name.c_str() : L"Off";
+                wchar_t barText1[280];
+                swprintf_s(barText1, L"G:%s | M:%s | 0-5 Lip:%s %d%% | A:3D %s%s | T:%s | H:Hide",
                            preview->malePreset ? L"Male" : L"Female",
-                           preview->useMakeup ? L"Dawn On" : L"Makeup Off",
-                           lipNames[preview->lipstick], preview->lipStrength[preview->lipstick]);
+                           preview->useMakeup ? L"Dawn" : L"Off",
+                           lipNames[preview->lipstick], preview->lipStrength[preview->lipstick],
+                           avatarName, preview->avatarDownloading ? L"..." : L"",
+                           preview->avatarMode == XM_AVATAR_HEAD_OVERLAY ? L"AR" : L"BG");
                 drawPill(bar1, darkBg, lightFg, barText1);
 
                 RECT bar2 = {12, client.bottom - 38, client.right - 12, client.bottom - 10};
