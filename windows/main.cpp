@@ -158,7 +158,7 @@ struct Preview {
     bool panelVisible = true;
     int lipstick = 0;
     int lipStrength[6] = {60, 60, 60, 60, 60, 60};
-    int blush = 0;
+    int blush = 1;
     int brow = 0;
     int eye = 0;
     int lowLight = 0;
@@ -322,10 +322,10 @@ static bool SetParameters(xm_desktop_engine* engine, bool malePreset, bool makeu
     return xm_desktop_engine_set_params(engine, &params) == XM_OK;
 }
 
-static void ApplyExtraEffects(xm_desktop_engine* engine, int blush, int brow, int eye,
+static void ApplyExtraEffects(xm_desktop_engine* engine, bool malePreset, int blush, int brow, int eye,
                               int lowLight, int bgBlur, int studio, int chroma) {
     if (!engine) return;
-    if (blush > 0 && blush < 7) xm_desktop_engine_set_blush(engine, kBlushIds[blush], 0.65f);
+    if (blush > 0 && blush < 7) xm_desktop_engine_set_blush(engine, kBlushIds[blush], !malePreset && blush == 1 ? 0.70f : 0.65f);
     else xm_desktop_engine_set_blush(engine, nullptr, 0.0f);
 
     if (brow > 0 && brow < 7) xm_desktop_engine_set_eyebrow(engine, kBrowIds[brow], 0.65f);
@@ -379,7 +379,7 @@ static void ApplyGenderPreset(Preview& preview, bool male) {
         preview.useMakeup = preview.makeupAvailable;
         preview.lipstick = 0;
     }
-    preview.blush = 0;
+    preview.blush = male ? 0 : 1;
     preview.brow = 0;
     preview.eye = 0;
     preview.lowLight = 0;
@@ -429,7 +429,7 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
     std::string appliedAvatarPath, appliedBlendshapePath;
     xm_avatar_mode appliedAvatarMode = XM_AVATAR_OFF;
     bool sdkReady = engine && SetParameters(engine, malePreset, makeup, lipstick, strength);
-    if (sdkReady) ApplyExtraEffects(engine, blush, brow, eye, lowLight, bgBlur, studio, chroma);
+    if (sdkReady) ApplyExtraEffects(engine, malePreset, blush, brow, eye, lowLight, bgBlur, studio, chroma);
     ShowStatus(preview, sdkReady ? L"Camera preview" : L"Camera preview | SDK unavailable");
     std::vector<uint8_t> input, output;
     for (;;) {
@@ -469,16 +469,17 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
         else if (FAILED(MFGetStrideForBitmapInfoHeader(MFVideoFormat_RGB32.Data1, width, &pitch))) break;
         if (!CopyPixels(sample.Get(), (int)width, (int)height, pitch, input)) break;
 
-        if (engine && (malePreset != requestedMale || makeup != requestedMakeup || lipstick != requestedLipstick || strength != requestedStrength)) {
+        const bool genderChanged = malePreset != requestedMale;
+        if (engine && (genderChanged || makeup != requestedMakeup || lipstick != requestedLipstick || strength != requestedStrength)) {
             malePreset = requestedMale; makeup = requestedMakeup;
             lipstick = requestedLipstick; strength = requestedStrength;
             sdkReady = SetParameters(engine, malePreset, makeup, lipstick, strength);
         }
-        if (engine && (blush != reqBlush || brow != reqBrow || eye != reqEye ||
+        if (engine && (genderChanged || blush != reqBlush || brow != reqBrow || eye != reqEye ||
                        lowLight != reqLowLight || bgBlur != reqBgBlur || studio != reqStudio || chroma != reqChroma)) {
             blush = reqBlush; brow = reqBrow; eye = reqEye;
             lowLight = reqLowLight; bgBlur = reqBgBlur; studio = reqStudio; chroma = reqChroma;
-            ApplyExtraEffects(engine, blush, brow, eye, lowLight, bgBlur, studio, chroma);
+            ApplyExtraEffects(engine, malePreset, blush, brow, eye, lowLight, bgBlur, studio, chroma);
         }
         if (engine && !reqBlendshapePath.empty() && reqBlendshapePath != appliedBlendshapePath) {
             appliedBlendshapePath = reqBlendshapePath;
