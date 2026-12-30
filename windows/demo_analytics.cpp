@@ -386,7 +386,7 @@ void DemoAnalytics::TrackAppLaunch() {
       << "\"app_version\":\"" << kAppVersion << "\","
       << "\"os_major\":\"" << JsonEscape(impl_->osMajor) << "\","
       << "\"lang\":\"" << JsonEscape(impl_->lang) << "\"}";
-    impl_->EnqueueEvent("demo_app_launch", d.str());
+    impl_->EnqueueEvent("app_launch", d.str());
 }
 
 void DemoAnalytics::TrackCameraReady(const char* status, const char* errorCode, int width, int height) {
@@ -402,7 +402,7 @@ void DemoAnalytics::TrackCameraReady(const char* status, const char* errorCode, 
       << "\"status\":\"" << JsonEscape(st) << "\","
       << "\"error_code\":\"" << JsonEscape(err) << "\","
       << "\"resolution\":\"" << ResolutionBucket(width, height) << "\"}";
-    impl_->EnqueueEvent("demo_camera_ready", d.str());
+    impl_->EnqueueEvent("camera_ready", d.str());
 }
 
 void DemoAnalytics::TrackFeatureTry(const char* module, const char* preset) {
@@ -427,7 +427,7 @@ void DemoAnalytics::TrackFeatureTry(const char* module, const char* preset) {
     d << "{\"platform\":\"" << kPlatform << "\","
       << "\"module\":\"" << JsonEscape(mod) << "\","
       << "\"preset\":\"" << JsonEscape(p) << "\"}";
-    impl_->EnqueueEvent("demo_feature_try", d.str());
+    impl_->EnqueueEvent("feature_try", d.str());
 }
 
 void DemoAnalytics::RecordFrameSample(double processMs, int activeModulesCount) {
@@ -464,7 +464,7 @@ void DemoAnalytics::RecordFrameSample(double processMs, int activeModulesCount) 
         dataJson = d.str();
     }
     if (!dataJson.empty()) {
-        impl_->EnqueueEvent("demo_perf_bucket", dataJson);
+        impl_->EnqueueEvent("perf_bucket", dataJson);
     }
 }
 
@@ -482,7 +482,7 @@ void DemoAnalytics::TrackSessionDepth() {
     d << "{\"platform\":\"" << kPlatform << "\","
       << "\"modules_tried_count\":" << count << ","
       << "\"stay_bucket\":\"" << StayBucket(staySec) << "\"}";
-    impl_->EnqueueEvent("demo_session_depth", d.str());
+    impl_->EnqueueEvent("session_depth", d.str());
 }
 
 void DemoAnalytics::TrackCtaClick(const char* target) {
@@ -490,7 +490,7 @@ void DemoAnalytics::TrackCtaClick(const char* target) {
     std::ostringstream d;
     d << "{\"platform\":\"" << kPlatform << "\","
       << "\"target\":\"" << JsonEscape(t) << "\"}";
-    impl_->EnqueueEvent("demo_cta_click", d.str());
+    impl_->EnqueueEvent("cta_click", d.str());
 }
 
 std::wstring DemoAnalytics::CtaUrl(const char* target) const {
@@ -590,7 +590,7 @@ void DemoAnalytics::Shutdown(DWORD maxWaitMs) {
     {
         std::lock_guard<std::mutex> lock(ws->mutex);
         ws->stop = true;
-        // Keep only the latest queued event (e.g. demo_session_depth) to avoid draining stale backlog on exit.
+        // Keep only the latest queued event (e.g. session_depth) to avoid draining stale backlog on exit.
         while (ws->pending.size() > 1) {
             ws->pending.pop_front();
         }
