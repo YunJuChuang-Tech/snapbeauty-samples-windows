@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "../examples/sample_license.h"
+#include "demo_analytics.h"
 
 #include <mfapi.h>
 #include <mferror.h>
@@ -173,7 +174,7 @@ struct Preview {
     std::string activeBlendshapePath;
     bool avatarDownloading = false;
     uint64_t avatarVersion = 0;
-    RECT femaleRect = {}, maleRect = {}, compareRect = {}, toggleRect = {};
+    RECT femaleRect = {}, maleRect = {}, aboutRect = {}, compareRect = {}, toggleRect = {};
     HRESULT captureStatus = S_OK;
     DWORD captureFlags = 0;
     ComPtr<IMFSample> sample;
@@ -496,11 +497,19 @@ static void CaptureFrames(Preview& preview, IMFSourceReader* reader, xm_desktop_
             }
         }
         output.resize(input.size());
+        auto t0 = std::chrono::steady_clock::now();
         int64_t timestamp = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
+            t0.time_since_epoch()).count();
         xm_desktop_frame frame = {sizeof(frame), input.data(), (int)width, (int)height, (int)width * 4,
                                   XM_PIXEL_BGRA8, timestamp, output.data(), (int)width * 4};
         bool processed = !showOriginal && sdkReady && xm_desktop_process(engine, &frame, nullptr) == XM_OK;
+        double procMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        int activeMods = 3; // skin_beauty + face_reshape + retouch defaults
+        if (makeup || lipstick > 0 || blush > 0 || brow > 0 || eye > 0) activeMods += 1;
+        if (bgBlur > 0 || chroma > 0) activeMods += 1;
+        if (!appliedAvatarPath.empty()) activeMods += 1;
+        DemoAnalytics::Instance().TrackCameraReady("ok", "none", (int)width, (int)height);
+        DemoAnalytics::Instance().RecordFrameSample(procMs, activeMods);
         {
             std::lock_guard<std::mutex> lock(preview.mutex);
             preview.pixels.swap(processed ? output : input);
@@ -563,6 +572,11 @@ static void RunCamera(Preview& preview) {
         if (SUCCEEDED(hr)) CaptureFrames(preview, reader.Get(), engine);
         else {
             fprintf(stderr, "Camera setup failed (0x%08lx).\n", (unsigned long)hr);
+            if (hr == E_ACCESSDENIED) {
+                DemoAnalytics::Instance().TrackCameraReady("permission_denied", "camera_permission_denied", 0, 0);
+            } else {
+                DemoAnalytics::Instance().TrackCameraReady("init_error", hr == MF_E_NOT_FOUND ? "no_camera_device" : "camera_open_failed", 0, 0);
+            }
             ShowStatus(preview, hr == MF_E_NOT_FOUND ? L"No camera found." : L"Cannot open camera. Check Windows camera privacy settings.");
         }
         reader.Reset();
@@ -590,19 +604,51 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
         return 0;
     case WM_KEYDOWN:
         if (!(data & (1LL << 30))) {
+            if (key == 'I' || key == VK_F1) {
+                DemoAnalytics::Instance().ShowAboutDialog(window);
+                return 0;
+            }
             std::lock_guard<std::mutex> lock(preview->mutex);
-            if (key == 'M' && preview->makeupAvailable) preview->useMakeup = !preview->useMakeup;
-            if (key == 'G') ApplyGenderPreset(*preview, !preview->malePreset);
+            if (key == 'M' && preview->makeupAvailable) {
+                preview->useMakeup = !preview->useMakeup;
+                if (preview->useMakeup) DemoAnalytics::Instance().TrackFeatureTry("makeup", "dawn");
+            }
+            if (key == 'G') {
+                ApplyGenderPreset(*preview, !preview->malePreset);
+                DemoAnalytics::Instance().TrackFeatureTry("skin_beauty", preview->malePreset ? "male_preset" : "female_preset");
+            }
             if (key == 'H') preview->panelVisible = !preview->panelVisible;
-            if (key == 'B') preview->blush = (preview->blush + 1) % 7;
-            if (key == 'E') preview->brow = (preview->brow + 1) % 7;
-            if (key == 'Y') preview->eye = (preview->eye + 1) % 13;
-            if (key == 'L') preview->lowLight = (preview->lowLight + 1) % 4;
-            if (key == 'V') preview->bgBlur = (preview->bgBlur + 1) % 2;
-            if (key == 'S') preview->studio = (preview->studio + 1) % 4;
-            if (key == 'C') preview->chroma = (preview->chroma + 1) % 3;
+            if (key == 'B') {
+                preview->blush = (preview->blush + 1) % 7;
+                if (preview->blush > 0) DemoAnalytics::Instance().TrackFeatureTry("makeup", kBlushIds[preview->blush]);
+            }
+            if (key == 'E') {
+                preview->brow = (preview->brow + 1) % 7;
+                if (preview->brow > 0) DemoAnalytics::Instance().TrackFeatureTry("makeup", kBrowIds[preview->brow]);
+            }
+            if (key == 'Y') {
+                preview->eye = (preview->eye + 1) % 13;
+                if (preview->eye > 0) DemoAnalytics::Instance().TrackFeatureTry("makeup", preview->eye <= 6 ? kEyePresetIds[preview->eye - 1] : kLensIds[preview->eye - 7]);
+            }
+            if (key == 'L') {
+                preview->lowLight = (preview->lowLight + 1) % 4;
+                if (preview->lowLight > 0) DemoAnalytics::Instance().TrackFeatureTry("retouch", "lowlight");
+            }
+            if (key == 'V') {
+                preview->bgBlur = (preview->bgBlur + 1) % 2;
+                if (preview->bgBlur > 0) DemoAnalytics::Instance().TrackFeatureTry("segmentation", "blur");
+            }
+            if (key == 'S') {
+                preview->studio = (preview->studio + 1) % 4;
+                if (preview->studio > 0) DemoAnalytics::Instance().TrackFeatureTry("retouch", "studio");
+            }
+            if (key == 'C') {
+                preview->chroma = (preview->chroma + 1) % 3;
+                if (preview->chroma > 0) DemoAnalytics::Instance().TrackFeatureTry("segmentation", preview->chroma == 1 ? "chroma_green" : "chroma_blue");
+            }
             if (key == 'A' && !preview->avatars.empty()) {
                 preview->avatar = (preview->avatar + 1) % (int)preview->avatars.size();
+                if (preview->avatar > 0) DemoAnalytics::Instance().TrackFeatureTry("avatar_3d", preview->avatars[(size_t)preview->avatar].id.c_str());
                 RequestAvatarLoad(*preview);
             }
             if (key == 'T') {
@@ -610,7 +656,10 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
                     ? XM_AVATAR_REPLACE_BG : XM_AVATAR_HEAD_OVERLAY;
             }
             if (key == VK_SPACE) preview->showOriginal = true;
-            if (key >= '0' && key <= '5') preview->lipstick = (int)(key - '0');
+            if (key >= '0' && key <= '5') {
+                preview->lipstick = (int)(key - '0');
+                if (preview->lipstick > 0) DemoAnalytics::Instance().TrackFeatureTry("makeup", "lipstick");
+            }
             if (key == VK_UP && preview->lipstick) preview->lipStrength[preview->lipstick] = std::min(100, preview->lipStrength[preview->lipstick] + 5);
             if (key == VK_DOWN && preview->lipstick) preview->lipStrength[preview->lipstick] = std::max(0, preview->lipStrength[preview->lipstick] - 5);
         }
@@ -623,11 +672,20 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
         return 0;
     case WM_LBUTTONDOWN: {
         POINT pt = {(short)LOWORD(data), (short)HIWORD(data)};
-        std::lock_guard<std::mutex> lock(preview->mutex);
-        if (PtInRect(&preview->femaleRect, pt)) ApplyGenderPreset(*preview, false);
-        else if (PtInRect(&preview->maleRect, pt)) ApplyGenderPreset(*preview, true);
-        else if (PtInRect(&preview->compareRect, pt)) preview->showOriginal = true;
-        else preview->panelVisible = !preview->panelVisible;
+        bool openAbout = false;
+        {
+            std::lock_guard<std::mutex> lock(preview->mutex);
+            if (PtInRect(&preview->aboutRect, pt)) openAbout = true;
+            else if (PtInRect(&preview->femaleRect, pt)) {
+                ApplyGenderPreset(*preview, false);
+                DemoAnalytics::Instance().TrackFeatureTry("skin_beauty", "female_preset");
+            } else if (PtInRect(&preview->maleRect, pt)) {
+                ApplyGenderPreset(*preview, true);
+                DemoAnalytics::Instance().TrackFeatureTry("skin_beauty", "male_preset");
+            } else if (PtInRect(&preview->compareRect, pt)) preview->showOriginal = true;
+            else preview->panelVisible = !preview->panelVisible;
+        }
+        if (openAbout) DemoAnalytics::Instance().ShowAboutDialog(window);
         return 0;
     }
     case WM_LBUTTONUP: {
@@ -674,6 +732,8 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
 
             preview->maleRect = {client.right - 74, 12, client.right - 12, 38};
             preview->femaleRect = {client.right - 140, 12, client.right - 78, 38};
+            preview->aboutRect = {client.right - 226, 12, client.right - 146, 38};
+            drawPill(preview->aboutRect, darkBg, accentBg, L"\u5173\u4e8e\u00b7\u8bd5\u7528");
             drawPill(preview->femaleRect, !preview->malePreset ? accentBg : darkBg, !preview->malePreset ? darkFg : lightFg, L"\u5973\u751f");
             drawPill(preview->maleRect, preview->malePreset ? accentBg : darkBg, preview->malePreset ? darkFg : lightFg, L"\u7537\u751f");
 
@@ -707,6 +767,7 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
     }
     case WM_DESTROY:
         KillTimer(window, 1);
+        DemoAnalytics::Instance().TrackSessionDepth();
         {
             std::lock_guard<std::mutex> lock(preview->mutex);
             preview->closing = true;
@@ -720,6 +781,7 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
 }
 
 int main() {
+    DemoAnalytics::Instance().TrackAppLaunch();
     Preview preview;
     HINSTANCE instance = GetModuleHandleW(nullptr);
     WNDCLASSW windowClass = {};
@@ -741,5 +803,6 @@ int main() {
     }
     if (status == -1) DestroyWindow(window);
     capture.join();
+    DemoAnalytics::Instance().Shutdown(1200);
     return status == -1 ? 1 : 0;
 }

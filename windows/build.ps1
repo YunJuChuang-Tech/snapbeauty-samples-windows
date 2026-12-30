@@ -14,13 +14,13 @@ $root = Split-Path $PSScriptRoot -Parent
 $out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 if (Test-Path -LiteralPath $out) { throw 'Choose a new -OutDir for each build.' }
 New-Item -ItemType Directory -Path $out | Out-Null
-$common = @('/nologo', '/W4', '/O2', '/MT', "/I$sdk/include")
-$winLibs = @('user32.lib', 'gdi32.lib', 'ole32.lib', 'mfplat.lib', 'mf.lib', 'mfreadwrite.lib', 'mfuuid.lib', 'urlmon.lib')
+$common = @('/nologo', '/W4', '/O2', '/DNDEBUG', '/MT', "/I$sdk/include")
+$winLibs = @('user32.lib', 'gdi32.lib', 'ole32.lib', 'shell32.lib', 'winhttp.lib', 'mfplat.lib', 'mf.lib', 'mfreadwrite.lib', 'mfuuid.lib', 'urlmon.lib')
 Push-Location -LiteralPath $out
 try {
     & $Compiler @common /TC /std:c11 "$root/examples/minimal.c" /Fesnapbeauty-minimal.exe /link "$sdk/lib/snapbeauty.lib"
     if ($LASTEXITCODE) { throw 'C example build failed.' }
-    & $Compiler @common /TP /std:c++17 /EHsc "$PSScriptRoot/main.cpp" /Fesnapbeauty-camera.exe /link "$sdk/lib/snapbeauty.lib" @winLibs
+    & $Compiler @common /TP /std:c++17 /EHsc "$PSScriptRoot/main.cpp" "$PSScriptRoot/demo_analytics.cpp" /Fesnapbeauty-camera.exe /link "$sdk/lib/snapbeauty.lib" @winLibs
     if ($LASTEXITCODE) { throw 'Camera example build failed.' }
     Copy-Item -LiteralPath "$sdk/bin/snapbeauty.dll" -Destination .
     if ($WithMakeup) {
