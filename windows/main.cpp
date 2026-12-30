@@ -687,7 +687,7 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM key, LPARAM
                 wchar_t barText1[280];
                 swprintf_s(barText1, L"G:%s | M:%s | 0-5 Lip:%s %d%% | A:3D %s%s | T:%s | H:Hide",
                            preview->malePreset ? L"Male" : L"Female",
-                           preview->useMakeup ? L"Dawn" : L"Off",
+                           preview->useMakeup ? L"\u7eaf\u6b32" : L"Off",
                            lipNames[preview->lipstick], preview->lipStrength[preview->lipstick],
                            avatarName, preview->avatarDownloading ? L"..." : L"",
                            preview->avatarMode == XM_AVATAR_HEAD_OVERLAY ? L"AR" : L"BG");
